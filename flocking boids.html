@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<body style="margin:0;">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+<script>
+let amoeba, prey, t=0;
+
+function setup(){
+  createCanvas(window.innerWidth, window.innerHeight);
+  amoeba = createVector(width/2, height/2);
+  spawnPrey();
+}
+
+function draw(){
+  background(10, 10, 20);
+
+  // --- Prey movement ---
+  prey.x += random(-2,2);
+  prey.y += random(-2,2);
+  prey.x = constrain(prey.x,0,width);
+  prey.y = constrain(prey.y,0,height);
+
+  // --- Amoeba movement toward prey ---
+  let dir = p5.Vector.sub(prey, amoeba).setMag(1.5);
+  amoeba.add(dir);
+
+  // --- Amoeba wobbly shape ---
+  push();
+  translate(amoeba.x, amoeba.y);
+  noStroke();
+  fill(60,200,255,150);
+  beginShape();
+  for(let a=0; a<TWO_PI; a+=0.3){
+    let r = 40 + noise(t + a)*20;
+    vertex(cos(a)*r, sin(a)*r);
+  }
+  endShape(CLOSE);
+  pop();
+
+  // --- Prey ---
+  fill(255,80,80);
+  noStroke();
+  circle(prey.x, prey.y, 12);
+
+  // --- Eating logic ---
+  if (amoeba.dist(prey) < 30) spawnPrey();
+
+  t += 0.01;
+}
+
+function spawnPrey(){
+  prey = createVector(random(width), random(height));
+}
+</script>
+</body>
+</html>
