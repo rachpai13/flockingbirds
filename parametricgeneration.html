@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Parametric Nature Studio — Multi-axis & STL</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+
+<style>
+  :root{
+    --bg: #070708;
+    --panel: rgba(255,255,255,0.03);
+    --accent: #ffd166;
+    --muted: #bdbdbd;
+  }
+  html,body{height:100%; margin:0; background:var(--bg); color:var(--muted); font-family:Inter,system-ui,Arial;}
+  .app{display:flex; height:100vh; gap:18px; padding:18px; box-sizing:border-box;}
+  .left{flex:1; border-radius:12px; background:transparent; display:flex; flex-direction:column;}
+  #canvas-holder{flex:1; border-radius:12px; background:var(--panel); padding:12px; box-sizing:border-box; min-height:520px;}
+  .right{width:360px; background:rgba(255,255,255,0.02); border-radius:12px; padding:16px; box-sizing:border-box; overflow:auto;}
+  h1{margin:0; color:white; font-size:18px}
+  .muted{color:#9b9b9b; font-size:13px}
+  label{display:block; margin-top:8px; font-size:13px; color:#cfcfcf}
+  select,input[type=number], input[type=text], .btn{width:100%; padding:8px 10px; margin-top:6px; background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted); border-radius:8px; box-sizing:border-box;}
+  .btn{cursor:pointer}
+  .row{display:flex; gap:8px}
+  .row > *{flex:1}
+  .controls .group{padding:10px; border-radius:8px; background:rgba(255,255,255,0.01); margin-top:10px}
+  .small{font-size:12px; color:#9a9a9a}
+  .ui-actions{display:flex; gap:8px; margin-top:10px}
+  button.primary{background:linear-gradient(90deg,#ffd166,#ffb86b); color:#111; border:none; font-weight:700}
+  .toggle{display:flex; gap:8px; align-items:center}
+  .axis-color{width:12px;height:12px;border-radius:2px;display:inline-block;margin-right:6px}
+  footer{font-size:12px;color:#8b8b8b;margin-top:12px}
+  .sl{appearance:none;height:6px;border-radius:6px;background:#222; outline:none;margin-top:6px}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="left">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px">
+      <div>
+        <h1>Parametric Nature Studio</h1>
+        <div class="muted">Multi-axis preview • Generative variations • STL export</div>
+      </div>
+      <div style="text-align:right">
+        <div class="small">Triangles: <span id="tri-count">0</span></div>
+        <div class="small">Preview: <span id="preview-size">—</span></div>
+      </div>
+    </div>
+
+    <div id="canvas-holder"></div>
+
+    <div style="margin-top:8px; display:flex; gap:8px;">
+      <button id="regen" class="btn">Regenerate</button>
+      <button id="randomize" class="btn">Randomize</button>
+      <button id="export" class="btn primary">Export STL</button>
+      <button id="center" class="btn">Center View</button>
+    </div>
+
+    <div style="margin-top:8px; display:flex; gap:8px;">
+      <button id="pause" class="btn">Pause</button>
+      <button id="reverse" class="btn">Reverse</button>
+      <button id="resume" class="btn">Resume</button>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="controls">
+      <div class="group">
+        <label>Nature Inspiration</label>
+        <select id="inspiration">
+          <option value="beehive">Beehive — lofted mirrored sine</option>
+          <option value="coral">Coral — radial porous panel</option>
+          <option value="shell">Shell — spiral loft</option>
+          <option value="leaf">Leaf — veined surface</option>
+          <option value="voronoi">Cellular Voronoi-ish</option>
+          <option value="ribbon">Wave Ribbon Loft</option>
+        </select>
+
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button id="apply" class="btn">Apply</button>
+          <button id="viewFront" class="btn">Front</button>
+        </div>
+
+        <div class="small" style="margin-top:8px">Toggle axes & rotation controls below. Use orbit (drag) for manual camera when paused.</div>
+      </div>
+
+      <div class="group">
+        <label>Generators / Parameters (change and press Apply)</label>
+        <div id="paramsPanel"></div>
+      </div>
+
+      <div class="group">
+        <label>Rotation speeds (deg/frame)</label>
+        <label class="small">X</label><input id="rotX" type="range" min="-0.8" max="0.8" step="0.01" value="0.02" class="sl">
+        <label class="small">Y</label><input id="rotY" type="range" min="-0.8" max="0.8" step="0.01" value="0.03" class="sl">
+        <label class="small">Z</label><input id="rotZ" type="range" min="-0.8" max="0.8" step="0.01" value="0.01" class="sl">
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <div><label class="small">Auto-rotate</label><select id="autoToggle" class="btn"><option>On</option><option>Off</option></select></div>
+          <div><label class="small">Axis display</label><select id="axisToggle" class="btn"><option>Show</option><option>Hide</option></select></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <label>Color Gradient</label>
+        <select id="colorPreset" class="btn">
+          <option value="gold">Gold — warm</option>
+          <option value="ocean">Ocean — blue</option>
+          <option value="forest">Forest — green</option>
+          <option value="mono">Mono — gray</option>
+          <option value="sunset">Sunset — pink/orange</option>
+        </select>
+        <div class="small" style="margin-top:8px">Color applied by mapping vertex Z (height) to gradient. Useful to visualize topography.</div>
+      </div>
+
+      <footer>
+        <div class="small">Units = millimeters for exported STL. If you want auto-batch generation, hollow shells or drain holes for printing, I can add those next.</div>
+      </footer>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===========================
+   Parametric Nature Studio
+   p5.js — single file app
+   =========================== */
+
+let p5Instance;
+let triangles = []; // export triangles: {normal, verts:[[x,y,z],[..],[..]]}
+let previewTris = [];
+let currentInsp = 'beehive';
+let params = {}; // generator parameters
+let autoRotate = true;
+let showAxes = true;
+let rot = {x:0,y:0,z:0};
+let rotSpeed = {x:0.02, y:0.03, z:0.01};
+let paused = false;
+let dir = 1; // rotation direction multiplier
+let colorPreset = 'gold';
+
+// helper gradient palettes (functions mapping t in [0,1] -> [r,g,b])
+const palettes = {
+  gold: t => tlerp([50,25,0],[255,210,80], t),
+  ocean: t => tlerp([10,20,80],[140,220,255], t),
+  forest: t => tlerp([10,35,20],[140,220,130], t),
+  mono: t => tlerp([30,30,30],[220,220,220], t),
+  sunset: t => tlerp([30,10,50],[255,120,40], t)
+};
+
+function tlerp(a, b, t) { return [ a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t ]; }
+
+// ---------- p5 sketch ----------
+const sketch = (p) => {
+  p.preload = () => {};
+  p.setup = () => {
+    const holder = document.getElementById('canvas-holder');
+    const cnv = p.createCanvas(holder.clientWidth, holder.clientHeight, p.WEBGL);
+    cnv.parent('canvas-holder');
+    p.angleMode(p.RADIANS);
+    p.noStroke();
+    bindUI();
+    // init defaults & build
+    currentInsp = document.getElementById('inspiration').value;
+    makeDefaultParams();
+    renderParamsUI(currentInsp);
+    buildAll(); // initial mesh
+    window.addEventListener('resize', () => {
+      const h = document.getElementById('canvas-holder');
+      p.resizeCanvas(h.clientWidth, h.clientHeight);
+    });
+  };
+
+  p.draw = () => {
+    p.background(8);
+    // lights & ground
+    p.ambientLight(100);
+    p.directionalLight(255, 240, 210, -0.5, -0.6, -0.2);
+
+    p.push();
+      // gentle base orientation and rotation
+      p.rotateX(-0.5);
+      p.rotateZ(0.06);
+
+      if (!paused && autoRotate) {
+        rot.x += dir * rotSpeed.x;
+        rot.y += dir * rotSpeed.y;
+        rot.z += dir * rotSpeed.z;
+      }
+
+      p.rotateX(rot.x);
+      p.rotateY(rot.y);
+      p.rotateZ(rot.z);
+
+      // orbit control when paused (allows manual camera)
+      if (paused) p.orbitControl();
+
+      // axes
+      if (showAxes) drawAxes(p);
+
+      // draw triangles
+      drawPreview(p);
+
+    p.pop();
+
+    // overlays
+    document.getElementById('tri-count').innerText = triangles.length;
+    document.getElementById('preview-size').innerText = previewTris.length + ' tris';
+  };
+
+  function drawPreview(p) {
+    if (!previewTris || previewTris.length===0) return;
+    // determine bounds for color mapping (by z)
+    let zmin=Infinity, zmax=-Infinity;
+    previewTris.forEach(t => t.verts.forEach(v => { if(v[2]<zmin) zmin=v[2]; if(v[2]>zmax) zmax=v[2]; }));
+    if (zmin===Infinity) zmin= -1; if (zmax===-Infinity) zmax=1;
+    // draw each triangle with color mapped by avg z
+    for (let tri of previewTris) {
+      let avgZ = (tri.verts[0][2]+tri.verts[1][2]+tri.verts[2][2])/3;
+      let tnorm = (avgZ - zmin) / (zmax - zmin + 1e-9);
+      let col = palettes[colorPreset](tnorm);
+      p.fill(col[0], col[1], col[2]);
+      p.beginShape(p.TRIANGLES);
+        p.normal(tri.normal[0], tri.normal[1], tri.normal[2]);
+        p.vertex(tri.verts[0][0], tri.verts[0][1], tri.verts[0][2]);
+        p.vertex(tri.verts[1][0], tri.verts[1][1], tri.verts[1][2]);
+        p.vertex(tri.verts[2][0], tri.verts[2][1], tri.verts[2][2]);
+      p.endShape();
+    }
+  }
+
+  function drawAxes(p) {
+    // little axes at origin
+    const len = 200;
+    p.push();
+      // X - red
+      p.stroke(180,30,30); p.strokeWeight(2);
+      p.line(0,0,0,len,0,0);
+      // Y - green
+      p.stroke(30,180,60); p.line(0,0,0,0,len,0);
+      // Z - blue
+      p.stroke(40,120,220); p.line(0,0,0,0,0,len);
+      p.noStroke();
+    p.pop();
+  }
+}; // end sketch
+
+// attach p5
+p5Instance = new p5(sketch, document.getElementById('canvas-holder'));
+
+// ---------- UI & Interaction ----------
+function bindUI() {
+  // only once: DOM elements exist
+  document.getElementById('regen').onclick = () => buildAll();
+  document.getElementById('randomize').onclick = () => { randomizeParams(); buildAll(); };
+  document.getElementById('export').onclick = () => exportSTL();
+  document.getElementById('inspiration').onchange = (e) => { currentInsp = e.target.value; makeDefaultParams(); renderParamsUI(currentInsp); };
+  document.getElementById('apply').onclick = () => { readParamsFromUI(); buildAll(); };
+  document.getElementById('pause').onclick = () => { paused = true; autoRotate=false; };
+  document.getElementById('resume').onclick = () => { paused = false; autoRotate=true; };
+  document.getElementById('reverse').onclick = () => { dir *= -1; };
+  document.getElementById('center').onclick = () => { rot={x:0,y:0,z:0}; };
+  document.getElementById('rotX').oninput = (e) => { rotSpeed.x = parseFloat(e.target.value); };
+  document.getElementById('rotY').oninput = (e) => { rotSpeed.y = parseFloat(e.target.value); };
+  document.getElementById('rotZ').oninput = (e) => { rotSpeed.z = parseFloat(e.target.value); };
+  document.getElementById('autoToggle').onchange = (e) => { autoRotate = (e.target.value==='On'); };
+  document.getElementById('axisToggle').onchange = (e) => { showAxes = (e.target.value==='Show'); };
+  document.getElementById('colorPreset').onchange = (e) => { colorPreset = e.target.value; buildAll(); };
+  document.getElementById('viewFront').onclick = () => { rot = {x:-0.5, y:0, z:0}; };
+}
+
+// ---------- Default params & UI rendering ----------
+function makeDefaultParams() {
+  // set sensible defaults per inspiration
+  const insp = currentInsp;
+  if (insp==='beehive') params = {length:220, segments:160, amplitude:22, wavelength:80, depth:30, thickness:8};
+  else if (insp==='coral') params = {radius:90, detail:120, noiseAmp:22, depth:30, thickness:6};
+  else if (insp==='shell') params = {turns:5, segments:240, scale:38, thickness:6, depth:40};
+  else if (insp==='leaf') params = {width:140, height:200, u:80, v:60, noise:8, thickness:4};
+  else if (insp==='voronoi') params = {radius:80, points:60, depth:24, thickness:6};
+  else if (insp==='ribbon') params = {length:240, segments:180, amp:30, wavelen:100, depth:18, thickness:6};
+  // update UI fields if present
+  renderParamsUI(insp);
+}
+
+function renderParamsUI(insp) {
+  const panel = document.getElementById('paramsPanel');
+  panel.innerHTML = '';
+  // create inputs based on current insp
+  if (insp==='beehive') {
+    panel.innerHTML = `
+      <label>Length (mm)</label><input id="p_length" type="number" value="${params.length}">
+      <label>Segments</label><input id="p_segments" type="number" value="${params.segments}">
+      <label>Amplitude (mm)</label><input id="p_amp" type="number" value="${params.amplitude}">
+      <label>Wavelength (mm)</label><input id="p_wl" type="number" value="${params.wavelength}">
+      <label>Depth (Z mm)</label><input id="p_depth" type="number" value="${params.depth}">
+      <label>Thickness (mm)</label><input id="p_thickness" type="number" value="${params.thickness}">
+    `;
+  } else if (insp==='coral') {
+    panel.innerHTML = `
+      <label>Radius (mm)</label><input id="p_radius" type="number" value="${params.radius}">
+      <label>Detail samples</label><input id="p_detail" type="number" value="${params.detail}">
+      <label>Noise amplitude (mm)</label><input id="p_noise" type="number" value="${params.noiseAmp}">
+      <label>Depth (mm)</label><input id="p_cdepth" type="number" value="${params.depth}">
+      <label>Thickness (mm)</label><input id="p_cthick" type="number" value="${params.thickness}">
+    `;
+  } else if (insp==='shell') {
+    panel.innerHTML = `
+      <label>Turns</label><input id="p_turns" type="number" value="${params.turns}">
+      <label>Segments</label><input id="p_segments" type="number" value="${params.segments}">
+      <label>Scale</label><input id="p_scale" type="number" value="${params.scale}">
+      <label>Depth (mm)</label><input id="p_sdepth" type="number" value="${params.depth}">
+      <label>Thickness (mm)</label><input id="p_sthick" type="number" value="${params.thickness}">
+    `;
+  } else if (insp==='leaf') {
+    panel.innerHTML = `
+      <label>Width (mm)</label><input id="p_width" type="number" value="${params.width}">
+      <label>Height (mm)</label><input id="p_height" type="number" value="${params.height}">
+      <label>U segments</label><input id="p_u" type="number" value="${params.u}">
+      <label>V segments</label><input id="p_v" type="number" value="${params.v}">
+      <label>Noise (mm)</label><input id="p_lnoise" type="number" value="${params.noise}">
+      <label>Thickness (mm)</label><input id="p_lthick" type="number" value="${params.thickness}">
+    `;
+  } else if (insp==='voronoi') {
+    panel.innerHTML = `
+      <label>Radius (mm)</label><input id="p_vradius" type="number" value="${params.radius}">
+      <label>Points</label><input id="p_vpoints" type="number" value="${params.points}">
+      <label>Depth (mm)</label><input id="p_vdepth" type="number" value="${params.depth}">
+      <label>Thickness (mm)</label><input id="p_vthick" type="number" value="${params.thickness}">
+    `;
+  } else if (insp==='ribbon') {
+    panel.innerHTML = `
+      <label>Length (mm)</label><input id="p_rlen" type="number" value="${params.length}">
+      <label>Segments</label><input id="p_rseg" type="number" value="${params.segments}">
+      <label>Amplitude (mm)</label><input id="p_ramp" type="number" value="${params.amp}">
+      <label>Wavelength (mm)</label><input id="p_rwl" type="number" value="${params.wavelen}">
+      <label>Depth (mm)</label><input id="p_rdepth" type="number" value="${params.depth}">
+      <label>Thickness (mm)</label><input id="p_rthick" type="number" value="${params.thickness}">
+    `;
+  }
+}
+
+function readParamsFromUI() {
+  const insp = currentInsp;
+  if (insp==='beehive') {
+    params.length = Number(document.getElementById('p_length').value);
+    params.segments = Number(document.getElementById('p_segments').value);
+    params.amplitude = Number(document.getElementById('p_amp').value);
+    params.wavelength = Number(document.getElementById('p_wl').value);
+    params.depth = Number(document.getElementById('p_depth').value);
+    params.thickness = Number(document.getElementById('p_thickness').value);
+  } else if (insp==='coral') {
+    params.radius = Number(document.getElementById('p_radius').value);
+    params.detail = Number(document.getElementById('p_detail').value);
+    params.noiseAmp = Number(document.getElementById('p_noise').value);
+    params.depth = Number(document.getElementById('p_cdepth').value);
+    params.thickness = Number(document.getElementById('p_cthick').value);
+  } else if (insp==='shell') {
+    params.turns = Number(document.getElementById('p_turns').value);
+    params.segments = Number(document.getElementById('p_segments').value);
+    params.scale = Number(document.getElementById('p_scale').value);
+    params.depth = Number(document.getElementById('p_sdepth').value);
+    params.thickness = Number(document.getElementById('p_sthick').value);
+  } else if (insp==='leaf') {
+    params.width = Number(document.getElementById('p_width').value);
+    params.height = Number(document.getElementById('p_height').value);
+    params.u = Number(document.getElementById('p_u').value);
+    params.v = Number(document.getElementById('p_v').value);
+    params.noise = Number(document.getElementById('p_lnoise').value);
+    params.thickness = Number(document.getElementById('p_lthick').value);
+  } else if (insp==='voronoi') {
+    params.radius = Number(document.getElementById('p_vradius').value);
+    params.points = Number(document.getElementById('p_vpoints').value);
+    params.depth = Number(document.getElementById('p_vdepth').value);
+    params.thickness = Number(document.getElementById('p_vthick').value);
+  } else if (insp==='ribbon') {
+    params.length = Number(document.getElementById('p_rlen').value);
+    params.segments = Number(document.getElementById('p_rseg').value);
+    params.amp = Number(document.getElementById('p_ramp').value);
+    params.wavelen = Number(document.getElementById('p_rwl').value);
+    params.depth = Number(document.getElementById('p_rdepth').value);
+    params.thickness = Number(document.getElementById('p_rthick').value);
+  }
+}
+
+// ---------- param randomizer ----------
+function randomizeParams() {
+  const insp = currentInsp;
+  if (insp==='beehive') {
+    params.length = 120 + Math.round(Math.random()*300);
+    params.segments = 80 + Math.round(Math.random()*200);
+    params.amplitude = 8 + Math.random()*40;
+    params.wavelength = 40 + Math.random()*120;
+    params.depth = 10 + Math.random()*60;
+    params.thickness = 2 + Math.random()*12;
+  } else if (insp==='coral') {
+    params.radius = 40 + Math.random()*140;
+    params.detail = 40 + Math.round(Math.random()*240);
+    params.noiseAmp = 6 + Math.random()*40;
+    params.depth = 10 + Math.random()*60;
+    params.thickness = 2 + Math.random()*10;
+  } else if (insp==='shell') {
+    params.turns = 2 + Math.round(Math.random()*8);
+    params.segments = 80 + Math.round(Math.random()*360);
+    params.scale = 10 + Math.random()*80;
+    params.depth = 10 + Math.random()*80;
+    params.thickness = 2 + Math.random()*12;
+  } else if (insp==='leaf') {
+    params.width = 60 + Math.round(Math.random()*200);
+    params.height = 80 + Math.round(Math.random()*300);
+    params.u = 30 + Math.round(Math.random()*120);
+    params.v = 20 + Math.round(Math.random()*120);
+    params.noise = 1 + Math.random()*18;
+    params.thickness = 1 + Math.random()*8;
+  } else if (insp==='voronoi') {
+    params.radius = 30 + Math.round(Math.random()*160);
+    params.points = 10 + Math.round(Math.random()*140);
+    params.depth = 6 + Math.random()*60;
+    params.thickness = 2 + Math.random()*10;
+  } else if (insp==='ribbon') {
+    params.length = 80 + Math.round(Math.random()*520);
+    params.segments = 40 + Math.round(Math.random()*420);
+    params.amp = 4 + Math.random()*80;
+    params.wavelen = 20 + Math.random()*160;
+    params.depth = 6 + Math.random()*60;
+    params.thickness = 2 + Math.random()*12;
+  }
+  renderParamsUI(currentInsp);
+}
+
+// ---------- Build mesh according to selected generator ----------
+function buildAll() {
+  readParamsFromUI(); // ensure params reflect UI
+  triangles = [];
+  // call appropriate builder
+  if (currentInsp==='beehive') builderBeehive(params);
+  else if (currentInsp==='coral') builderCoral(params);
+  else if (currentInsp==='shell') builderShell(params);
+  else if (currentInsp==='leaf') builderLeaf(params);
+  else if (currentInsp==='voronoi') builderVoronoi(params);
+  else if (currentInsp==='ribbon') builderRibbon(params);
+
+  // prepare preview (copy first N triangles to previewTris)
+  previewTris = triangles; // preview everything (p5 can handle moderate tri counts)
+}
+
+// ---------- Mesh builder helpers ----------
+function addTri(a,b,c) {
+  const n = computeNormal(a,b,c);
+  triangles.push({normal: n, verts: [a,b,c]});
+}
+function computeNormal(a,b,c) {
+  const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
+  const vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
+  let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+  let len=Math.sqrt(nx*nx+ny*ny+nz*nz)||1; return [nx/len, ny/len, nz/len];
+}
+
+// ---------- Generators ----------
+function builderBeehive(p) {
+  // bottom: y = A sin(kx) at z=-depth/2 ; top: mirrored at z=+depth/2
+  const L = p.length || 200;
+  const N = Math.max(8, Math.floor(p.segments || 140));
+  const A = p.amplitude || 20;
+  const lambda = p.wavelength || 80;
+  const depth = p.depth || 24;
+  const thick = p.thickness || 6;
+
+  let samples = [];
+  for (let i=0;i<=N;i++){
+    const t=i/N; const x = -L/2 + t*L;
+    const ybot = A*Math.sin(2*Math.PI*x/lambda);
+    const ytop = -A*Math.sin(2*Math.PI*x/lambda);
+    const ztop = depth/2; const zbot = -depth/2;
+    samples.push({tTop:[x, ytop, ztop], tTopI:[x, ytop-thick, ztop], tBot:[x, ybot, zbot], tBotI:[x, ybot-thick, zbot]});
+  }
+  // outer loft
+  for (let i=0;i<samples.length-1;i++){
+    let a=samples[i].tTop, b=samples[i+1].tTop, c=samples[i+1].tBot, d=samples[i].tBot;
+    addTri(a,b,c); addTri(a,c,d);
+  }
+  // inner loft
+  for (let i=0;i<samples.length-1;i++){
+    let a=samples[i].tTopI, b=samples[i].tBotI, c=samples[i+1].tBotI, d=samples[i+1].tTopI;
+    addTri(a,b,c); addTri(a,c,d);
+  }
+  // connectors and caps
+  for (let i=0;i<samples.length-1;i++){
+    let a=samples[i].tTop, b=samples[i+1].tTop, c=samples[i+1].tTopI, d=samples[i].tTopI;
+    addTri(a,b,c); addTri(a,c,d);
+    let e=samples[i].tBot, f=samples[i].tBotI, g=samples[i+1].tBotI, h=samples[i+1].tBot;
+    addTri(e,f,g); addTri(e,g,h);
+  }
+  // end caps
+  let s0=samples[0], sn=samples[samples.length-1];
+  addTri(s0.tTop, s0.tBot, s0.tBotI); addTri(s0.tTop, s0.tBotI, s0.tTopI);
+  addTri(sn.tTop, sn.tTopI, sn.tBotI); addTri(sn.tTop, sn.tBotI, sn.tBot);
+}
+
+function builderCoral(p) {
+  // radial layered noisy panel
+  const R = p.radius || 80; const detail = Math.max(12, Math.floor(p.detail||120));
+  const rings = Math.max(6, Math.floor(detail/8)); const noiseAmp = p.noiseAmp || 18; const thick = p.thickness||6;
+  let ringsArr = [];
+  for (let r=0;r<=rings;r++){
+    let rr = R*(r/rings);
+    let ring=[];
+    for (let i=0;i<detail;i++){
+      let theta = (i/detail)*Math.PI*2;
+      // deterministic noise
+      let n = (Math.sin(rr*0.07 + i*0.37)*0.5 + 0.5) * noiseAmp * (1 - r/rings);
+      let x = rr*Math.cos(theta), y = rr*Math.sin(theta), z = n;
+      ring.push([x,y,z]);
+    }
+    ringsArr.push(ring);
+  }
+  // inner rings (offset -Y)
+  let ringsInner = ringsArr.map(ring => ring.map(pt => [pt[0], pt[1]-thick, pt[2]]));
+  // triangles between rings
+  for (let r=0;r<ringsArr.length-1;r++){
+    let A=ringsArr[r], B=ringsArr[r+1], Ai=ringsInner[r], Bi=ringsInner[r+1];
+    for (let i=0;i<detail;i++){
+      let ni=(i+1)%detail;
+      addTri(A[i], A[ni], B[ni]); addTri(A[i], B[ni], B[i]);
+      addTri(Ai[i], Bi[i], Bi[ni]); addTri(Ai[i], Bi[ni], Ai[ni]);
+      addTri(A[i], A[ni], Ai[ni]); addTri(A[i], Ai[ni], Ai[i]);
+    }
+  }
+  // center cap
+  const center=[0,0,0], centerIn=[0,-thick,0];
+  let first = ringsArr[0], firsti=ringsInner[0];
+  for (let i=0;i<detail;i++){
+    let ni=(i+1)%detail;
+    addTri(center, first[i], first[ni]);
+    addTri(centerIn, firsti[ni], firsti[i]);
+  }
+}
+
+function builderShell(p) {
+  const turns = Math.max(1, Math.floor(p.turns||5)); const N = Math.max(40, Math.floor(p.segments||240));
+  const scale = p.scale || 40; const thick = p.thickness || 6;
+  let samples=[];
+  const length = turns * Math.PI*2;
+  for (let i=0;i<=N;i++){
+    let u = i/N; let theta = u*length;
+    let r = scale*(0.2+0.8*(theta/length));
+    let x = r*Math.cos(theta), y = r*Math.sin(theta)*0.6;
+    let z = (u-0.5)*p.depth||0;
+    samples.push({tTop:[x,y,z+2], tTopI:[x,y-thick,z+2], tBot:[x*0.9,y*0.9,z-2], tBotI:[x*0.9,y*0.9-thick,z-2]});
+  }
+  for (let i=0;i<samples.length-1;i++){
+    addTri(samples[i].tTop, samples[i+1].tTop, samples[i+1].tBot); addTri(samples[i].tTop, samples[i+1].tBot, samples[i].tBot);
+    addTri(samples[i].tTopI, samples[i].tBotI, samples[i+1].tBotI); addTri(samples[i].tTopI, samples[i+1].tBotI, samples[i+1].tTopI);
+    addTri(samples[i].tTop, samples[i+1].tTop, samples[i+1].tTopI); addTri(samples[i].tTop, samples[i+1].tTopI, samples[i].tTopI);
+  }
+}
+
+function builderLeaf(p) {
+  // grid displaced with sin-based veins + simple noise
+  const W = p.width || 140; const H = p.height || 200;
+  const U = Math.max(4, Math.floor(p.u||60)); const V = Math.max(4, Math.floor(p.v||40));
+  const noiseA = p.noise||6; const thick = p.thickness||3;
+  let gridO = [], gridI = [];
+  for (let j=0;j<=V;j++){
+    let rowO=[], rowI=[];
+    for (let i=0;i<=U;i++){
+      let u=i/U, v=j/V;
+      let x = (u-0.5)*W;
+      let spine = Math.cos(u*Math.PI)*0.2;
+      let y = v*H*(0.9 - 0.3*spine);
+      let n = (Math.sin(u*12 + v*6)*0.5+0.5)*noiseA;
+      let z = n*(1 - Math.abs(u-0.5)*2);
+      rowO.push([x,y,z]); rowI.push([x,y-thick,z]);
+    }
+    gridO.push(rowO); gridI.push(rowI);
+  }
+  for (let j=0;j<V;j++){
+    for (let i=0;i<U;i++){
+      let a=gridO[j][i], b=gridO[j][i+1], c=gridO[j+1][i+1], d=gridO[j+1][i];
+      addTri(a,b,c); addTri(a,c,d);
+      // inner
+      let ia=gridI[j][i], ib=gridI[j+1][i], ic=gridI[j+1][i+1], id=gridI[j][i+1];
+      addTri(ia,ib,ic); addTri(ia,ic,id);
+      // connect edges
+      addTri(a,b,id); addTri(a,id,ia);
+      addTri(b,c,ic); addTri(b,ic,id);
+      addTri(c,d,ib); addTri(c,ib,ic);
+      addTri(d,a,ia); addTri(d,ia,ib);
+    }
+  }
+}
+
+function builderVoronoi(p) {
+  // Simple 'cell' sculpture - place random seeds, extrude radial walls with noise
+  const R = p.radius || 80; const pts = Math.max(6, Math.floor(p.points||40));
+  const depth = p.depth || 24; const thick = p.thickness || 6;
+  // create random radial points on circle
+  let seeds = [];
+  for (let i=0;i<pts;i++){
+    let a = (i/pts)*Math.PI*2 + Math.random()*0.2;
+    let r = R*(0.3 + Math.random()*0.7);
+    seeds.push([r*Math.cos(a), r*Math.sin(a)]);
+  }
+  // build wedge triangles from center to next seed and extrude with thickness
+  for (let i=0;i<pts;i++){
+    let a = seeds[i], b = seeds[(i+1)%pts];
+    // wall polygon = triangle center-a-b with offset inner
+    let center = [0,0,0], a3=[a[0],a[1],0], b3=[b[0],b[1],0];
+    let ai=[a[0],a[1]-thick,0], bi=[b[0],b[1]-thick,0], ci=[0,-thick,0];
+    // extrude up and down
+    // top faces
+    addTri([center[0],center[1],depth/2], [a3[0],a3[1],depth/2], [b3[0],b3[1],depth/2]);
+    // bottom faces
+    addTri([center[0],center[1],-depth/2], [b3[0],b3[1],-depth/2], [a3[0],a3[1],-depth/2]);
+    // connectors outer-inner
+    addTri([a3[0],a3[1],depth/2],[b3[0],b3[1],depth/2],[bi[0],bi[1],depth/2]); addTri([a3[0],a3[1],depth/2],[bi[0],bi[1],depth/2],[ai[0],ai[1],depth/2]);
+    addTri([a3[0],a3[1],-depth/2],[ai[0],ai[1],-depth/2],[bi[0],bi[1],-depth/2]); addTri([a3[0],a3[1],-depth/2],[bi[0],bi[1],-depth/2],[b3[0],b3[1],-depth/2]);
+  }
+}
+
+function builderRibbon(p) {
+  const L = p.length || 200; const N = Math.max(6, Math.floor(p.segments||160));
+  const A = p.amp || 20; const lambda = p.wavelen || 80;
+  const depth = p.depth || 20; const thick = p.thickness || 6;
+  let s=[];
+  for (let i=0;i<=N;i++){
+    let t=i/N; let x = -L/2 + t*L;
+    let ybot = A * Math.sin(2*Math.PI*x/lambda);
+    let ytop = -A * Math.sin(2*Math.PI*x/lambda);
+    s.push({tTop:[x,ytop,depth/2], tTopI:[x,ytop-thick,depth/2], tBot:[x,ybot,-depth/2], tBotI:[x,ybot-thick,-depth/2]});
+  }
+  for (let i=0;i<s.length-1;i++){
+    addTri(s[i].tTop, s[i+1].tTop, s[i+1].tBot); addTri(s[i].tTop, s[i+1].tBot, s[i].tBot);
+    addTri(s[i].tTopI, s[i].tBotI, s[i+1].tBotI); addTri(s[i].tTopI, s[i+1].tBotI, s[i+1].tTopI);
+    addTri(s[i].tTop, s[i+1].tTop, s[i+1].tTopI); addTri(s[i].tTop, s[i+1].tTopI, s[i].tTopI);
+  }
+}
+
+// ---------- STL Export (ASCII). Exports current triangles. ----------
+function exportSTL(){
+  if (!triangles || triangles.length===0) { alert('No mesh to export — generate first.'); return; }
+  let lines = [];
+  lines.push('solid parametric_nature');
+  for (let tri of triangles) {
+    let n = tri.normal;
+    lines.push(` facet normal ${n[0].toFixed(6)} ${n[1].toFixed(6)} ${n[2].toFixed(6)}`);
+    lines.push('  outer loop');
+    for (let v of tri.verts) lines.push(`   vertex ${v[0].toFixed(6)} ${v[1].toFixed(6)} ${v[2].toFixed(6)}`);
+    lines.push('  endloop');
+    lines.push(' endfacet');
+  }
+  lines.push('endsolid parametric_nature');
+  const blob = new Blob([lines.join('\n')], {type: 'text/plain'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'parametric_nature.stl';
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+// ---------- bootstrap ----------
+function buildAllInitial() { makeDefaultParams(); buildAll(); }
+window.buildAll = buildAll;
+
+// ---------- initial UI wiring after DOM ready ----------
+document.addEventListener('DOMContentLoaded', () => {
+  // set initial UI states
+  document.getElementById('autoToggle').value = 'On';
+  document.getElementById('axisToggle').value = 'Show';
+  // attach apply handler already in bindUI (p5 binds after setup)
+});
+
+// allow directly calling regenerate button from earlier UI
+function regenerate() { buildAll(); }
+function exportSTLPublic() { exportSTL(); }
+
+</script>
+</body>
+</html>
