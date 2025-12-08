@@ -1,0 +1,98 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+</head>
+<body>
+<script>
+let b=[];
+
+function setup(){
+  createCanvas(innerWidth, innerHeight);
+  for(let i=0;i<150;i++) b.push(new Boid());
+}
+
+function draw(){
+  background(0,20); // fading trails
+  for(let x of b){ x.flock(b); x.update(); x.show(); }
+}
+
+class Boid{
+  constructor(){
+    this.p = createVector(random(width), random(height));
+    this.v = p5.Vector.random2D();
+    this.a = createVector();
+  }
+
+  edges(){
+    this.p.x = (this.p.x + width) % width;
+    this.p.y = (this.p.y + height) % height;
+  }
+
+  steer(sum,c){
+    if(c){
+      sum.div(c).setMag(2).sub(this.v).limit(0.05);
+    }
+    return sum;
+  }
+
+  flock(B){
+    let r=50, A=createVector(), C=createVector(), S=createVector();
+    let cA=0, cC=0, cS=0;
+
+    for(let o of B){
+      if(o==this) continue;
+      let d = dist(this.p.x,this.p.y,o.p.x,o.p.y);
+
+      if(d<r){
+        A.add(o.v); cA++;
+        C.add(o.p); cC++;
+      }
+      if(d<r/2){
+        S.add(p5.Vector.sub(this.p,o.p).div(d));
+        cS++;
+      }
+    }
+
+    this.a.add(this.steer(A,cA));
+    this.a.add(this.steer(C.sub(this.p),cC));
+    this.a.add(this.steer(S,cS));
+
+    // Cursor attraction
+    if(mouseX>=0 && mouseX<=width && mouseY>=0 && mouseY<=height){
+      let m = createVector(mouseX, mouseY);
+      let dir = p5.Vector.sub(m,this.p).setMag(0.2);
+      this.a.add(dir);
+    }
+  }
+
+  update(){
+    this.p.add(this.v.add(this.a));
+    this.v.limit(3);
+    this.a.mult(0);
+    this.edges();
+  }
+
+  show(){
+    push();
+    translate(this.p.x, this.p.y);
+    rotate(this.v.heading());
+
+    // blue glowing trail
+    stroke(100,150,255,150);
+    strokeWeight(1.5);
+    noFill();
+    triangle(0,-6, -3,3, 3,3);
+
+    // white boid on top
+    noStroke();
+    fill(255);
+    triangle(0,-6, -3,3, 3,3);
+
+    pop();
+  }
+}
+</script>
+</body>
+</html>
