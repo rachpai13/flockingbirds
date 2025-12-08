@@ -1,0 +1,497 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Cancer Cell Growth Simulator (2D)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+<style>
+  :root{--bg:#0f1720;--panel:#0b1220;--accent:#2ea8ff}
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto;background:var(--bg);color:#e6eef8;display:flex;min-height:100vh;align-items:stretch}
+  #left{flex:1;display:flex;align-items:center;justify-content:center;padding:18px}
+  #right{width:360px;background:linear-gradient(180deg,#07101a,#061018);padding:16px;box-shadow:-6px 0 24px rgba(0,0,0,0.6)}
+  canvas{border-radius:8px; background:#0b1520; box-shadow:0 10px 30px rgba(0,0,0,0.6)}
+  h2{margin:0 0 8px 0;font-size:18px}
+  label{font-size:13px;color:#cfe9ff;display:block;margin-top:10px}
+  select,input[type=range],input[type=number]{width:100%;padding:8px;border-radius:8px;border:none;background:#09121a;color:#e6eef8}
+  .row{display:flex;gap:8px;margin-top:10px}
+  button{flex:1;padding:8px;border-radius:8px;border:none;background:var(--accent);color:#022;cursor:pointer}
+  .muted{font-size:12px;color:#97bcd8;margin-top:8px}
+  .panel{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;margin-top:12px}
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .metric{background:rgba(255,255,255,0.03);padding:8px;border-radius:8px;text-align:center}
+  .small{font-size:12px;color:#9fc9ff}
+  .legend{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .dot{width:12px;height:12px;border-radius:6px;display:inline-block}
+</style>
+</head>
+<body>
+  <div id="left">
+    <div id="sketch"></div>
+  </div>
+
+  <div id="right">
+    <h2>Cancer Growth Simulator</h2>
+
+    <label>Cancer type</label>
+    <select id="cancerType">
+      <option value="carcinoma">Carcinoma (epithelial)</option>
+      <option value="sarcoma">Sarcoma (connective)</option>
+      <option value="glioma">Glioma (brain)</option>
+      <option value="melanoma">Melanoma (skin)</option>
+      <option value="adenocarcinoma">Adenocarcinoma</option>
+    </select>
+
+    <label>Growth model</label>
+    <select id="growthModel">
+      <option value="exponential">Exponential</option>
+      <option value="logistic">Logistic (limited)</option>
+    </select>
+
+    <label>Behavior</label>
+    <select id="behavior">
+      <option value="compact">Compact (solid)</option>
+      <option value="infiltrative">Infiltrative (invasive)</option>
+    </select>
+
+    <label>Initial seeds</label>
+    <input id="initialSeeds" type="number" min="1" max="200" step="1" value="8">
+
+    <label>Base growth rate (divisions per 100 ticks)</label>
+    <input id="growthRate" type="range" min="0.1" max="8" step="0.1" value="1.2">
+
+    <label>Invasiveness (mobility / invasion)</label>
+    <input id="invasiveness" type="range" min="0" max="1" step="0.01" value="0.12">
+
+    <label>Time (unit: <span id="timeUnitLabel">minutes</span>)</label>
+    <select id="timeUnit">
+      <option value="minutes">Minutes</option>
+      <option value="hours">Hours</option>
+      <option value="days">Days</option>
+      <option value="weeks">Weeks</option>
+    </select>
+
+    <label>Simulated time</label>
+    <input id="timeSlider" type="range" min="0" max="10000" step="1" value="0">
+
+    <div class="row">
+      <button id="startBtn">Start</button>
+      <button id="pauseBtn">Pause</button>
+    </div>
+
+    <div class="row" style="margin-top:8px">
+      <button id="stepBtn">Step</button>
+      <button id="resetBtn" style="background:#ff7b7b">Reset</button>
+    </div>
+
+    <div class="panel">
+      <div class="metrics">
+        <div class="metric">
+          <div class="small">Cells</div>
+          <div id="cellCount" style="font-weight:700;font-size:18px">0</div>
+        </div>
+        <div class="metric">
+          <div class="small">Area covered</div>
+          <div id="areaPct" style="font-weight:700;font-size:18px">0%</div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px">
+        <div class="small">Tumor stage</div>
+        <div id="stageLabel" style="font-weight:700;font-size:15px">—</div>
+      </div>
+
+      <div class="legend">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="dot" style="background:rgba(255,110,110,0.9)"></span><span class="small">Cancer cells</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="dot" style="background:rgba(255,255,255,0.07)"></span><span class="small">Tissue</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="muted">This simulation is illustrative only and not medical guidance.</div>
+
+  </div>
+
+<script>
+// ---------------------- Simulation parameters ----------------------
+let canvasW = 820, canvasH = 740;
+let tissueWidth = 700, tissueHeight = 620; // drawing area size
+let cells = []; // array of cell objects
+let running = false;
+let timestep = 0; // simulation tick count
+let maxCells = 20000; // safety cap
+
+// UI elements
+let cancerTypeEl, growthModelEl, behaviorEl, initialSeedsEl, growthRateEl, invasivenessEl, timeUnitEl, timeSliderEl;
+let startBtn, pauseBtn, resetBtn, stepBtn;
+let cellCountEl, areaPctEl, stageLabelEl, timeUnitLabelEl;
+
+function setup(){
+  const container = createCanvas(canvasW, canvasH);
+  container.parent('sketch');
+  pixelDensity(1);
+  noStroke();
+  frameRate(60);
+
+  // UI binding
+  cancerTypeEl = select('#cancerType');
+  growthModelEl = select('#growthModel');
+  behaviorEl = select('#behavior');
+  initialSeedsEl = select('#initialSeeds');
+  growthRateEl = select('#growthRate');
+  invasivenessEl = select('#invasiveness');
+  timeUnitEl = select('#timeUnit');
+  timeSliderEl = select('#timeSlider');
+
+  startBtn = select('#startBtn');
+  pauseBtn = select('#pauseBtn');
+  resetBtn = select('#resetBtn');
+  stepBtn = select('#stepBtn');
+
+  cellCountEl = select('#cellCount');
+  areaPctEl = select('#areaPct');
+  stageLabelEl = select('#stageLabel');
+  timeUnitLabelEl = select('#timeUnitLabel');
+
+  startBtn.mousePressed(()=> running=true);
+  pauseBtn.mousePressed(()=> running=false);
+  resetBtn.mousePressed(()=> resetSim());
+  stepBtn.mousePressed(()=> stepSim());
+
+  timeUnitEl.changed(()=> updateTimeUnitLabel());
+  timeSliderEl.input(()=> { timestep = int(timeSliderEl.value()); }); // allows manual scrubbing
+
+  // initial
+  resetSim();
+  updateTimeUnitLabel();
+}
+
+function updateTimeUnitLabel(){
+  const u = timeUnitEl.value();
+  timeUnitLabelEl.html(u);
+}
+
+// ---------------------- Cell model ----------------------
+// Each cell: x,y position; r radius; age; alive
+function makeCell(x,y){
+  return { x:x, y:y, r:5 + random(-0.8,0.8), age:0, alive:true, color: color(255,110,110,200) };
+}
+
+// ---------------------- Simulation control ----------------------
+function resetSim(){
+  cells = [];
+  timestep = 0;
+  running = false;
+  // create initial seeds clustered near center with slight spread
+  const seeds = max(1, int(initialSeedsEl.value()));
+  const cx = width/2;
+  const cy = height/2 - 10;
+  for(let i=0;i<seeds;i++){
+    let rx = randomGaussian()*20;
+    let ry = randomGaussian()*20;
+    cells.push(makeCell(cx + rx, cy + ry));
+  }
+  updateMetrics();
+  redraw();
+}
+
+function stepSim(steps=1){
+  for(let i=0;i<steps;i++){
+    simulateTick();
+  }
+  updateMetrics();
+}
+
+// mapping of cancer types to parameter multipliers (approx)
+const cancerTypes = {
+  carcinoma: { rateMul:1.0, invMul:1.0, color: '#ff6b6b' },
+  sarcoma: { rateMul:0.9, invMul:1.2, color: '#ff8b6b' },
+  glioma: { rateMul:1.05, invMul:1.4, color: '#ff97b0' },
+  melanoma: { rateMul:0.85, invMul:1.6, color: '#ff4d4d' },
+  adenocarcinoma: { rateMul:1.1, invMul:1.05, color: '#ff7a9b' }
+};
+
+// Stage thresholds by area covered (fraction)
+function computeStage(areaFrac){
+  // simple mapping for demonstration
+  if(areaFrac < 0.005) return 'Stage 0 — hyperplasia';
+  if(areaFrac < 0.02) return 'Stage I — localized';
+  if(areaFrac < 0.08) return 'Stage II — expanding';
+  if(areaFrac < 0.2) return 'Stage III — regional spread';
+  return 'Stage IV — advanced / extensive';
+}
+
+// ---------------------- Core simulation tick ----------------------
+function simulateTick(){
+  // safety cap
+  if(cells.length > maxCells) { running = false; return; }
+
+  // basic parameters
+  const baseRate = parseFloat(growthRateEl.value()); // divisions per 100 ticks
+  const inv = parseFloat(invasivenessEl.value());
+  const type = cancerTypes[cancerTypeEl.value()] || cancerTypes['carcinoma'];
+  const growthModel = growthModelEl.value();
+  const behavior = behaviorEl.value();
+
+  // adjust effective division probability per tick (per cell)
+  // convert baseRate (per 100 ticks) to per-tick probability
+  let p_div = baseRate / 100.0;
+  p_div *= type.rateMul;
+
+  // logistic limit: reduce p_div as area approaches carrying capacity
+  const carryingCapacity = 0.48; // fraction of tissue area (saturation)
+  const areaFracNow = computeAreaFraction();
+  if(growthModel === 'logistic'){
+    if(areaFracNow > 0.0001){
+      const kFactor = max(0, 1 - (areaFracNow / carryingCapacity));
+      p_div *= kFactor;
+    }
+  }
+
+  // cell division loop (iterate current length only)
+  let originalCount = cells.length;
+  for(let i=0;i<originalCount;i++){
+    let c = cells[i];
+    if(!c || !c.alive) continue;
+    // a little age increment
+    c.age++;
+    // probability to divide
+    if(random() < p_div){
+      // new daughter placement: near parent but may invade outward depending on invasiveness
+      let angle = random(TWO_PI);
+      let distBase = (c.r * (1 + inv*4)) + random(-1,3);
+      let nx = c.x + cos(angle) * distBase;
+      let ny = c.y + sin(angle) * distBase;
+      // clamp inside tissue area
+      let left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+      nx = constrain(nx, left+2, left + tissueWidth - 2);
+      ny = constrain(ny, top+2, top + tissueHeight - 2);
+      // if behavior compact, bias new cell toward center of tumor (reduce displacement)
+      if(behavior === 'compact'){
+        nx = lerp(nx, c.x, 0.6);
+        ny = lerp(ny, c.y, 0.6);
+      }
+      // create new cell with small chance of migration (infiltration)
+      let cell = makeCell(nx, ny);
+      // set color by type for visualization
+      cell.color = color(type.color + '99');
+      cells.push(cell);
+    }
+
+    // motility: small random walk if invasive
+    if(inv > 0.001 && random() < inv * 0.8){
+      c.x += random(-inv*2.5, inv*2.5);
+      c.y += random(-inv*2.5, inv*2.5);
+      // keep inside tissue patch
+      let left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+      c.x = constrain(c.x, left+1, left + tissueWidth - 1);
+      c.y = constrain(c.y, top+1, top + tissueHeight - 1);
+    }
+  }
+
+  // an optional pruning for overcrowding: cells that overlap too much slight displacement or reduce radius
+  resolveCrowding();
+
+  timestep++;
+  timeSliderEl.value(timestep);
+}
+
+// resolve crowding by slightly pushing overlapping cells apart (simple physics)
+function resolveCrowding(){
+  // using a grid binning for performance
+  const left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+  const cols = 60, rows = 50;
+  const cellW = tissueWidth / cols, cellH = tissueHeight / rows;
+  let bins = Array.from({length:cols*rows}, ()=>[]);
+
+  for(let i=0;i<cells.length;i++){
+    const c = cells[i];
+    const gx = constrain(floor((c.x - left)/cellW), 0, cols-1);
+    const gy = constrain(floor((c.y - top)/cellH), 0, rows-1);
+    bins[gx + gy*cols].push(c);
+  }
+
+  // resolve overlaps within bins
+  for(let b=0;b<bins.length;b++){
+    const arr = bins[b];
+    for(let i=0;i<arr.length;i++){
+      for(let j=i+1;j<arr.length;j++){
+        const a = arr[i], bcell = arr[j];
+        let dx = bcell.x - a.x, dy = bcell.y - a.y;
+        let d = sqrt(dx*dx + dy*dy);
+        let minD = (a.r + bcell.r) * 0.85;
+        if(d < 0.1) { dx = random(-0.5,0.5); dy = random(-0.5,0.5); d = sqrt(dx*dx+dy*dy); }
+        if(d < minD){
+          let overlap = (minD - d) * 0.5;
+          let nx = dx / d, ny = dy / d;
+          // push them apart slightly
+          a.x -= nx * overlap * 0.5;
+          a.y -= ny * overlap * 0.5;
+          bcell.x += nx * overlap * 0.5;
+          bcell.y += ny * overlap * 0.5;
+        }
+      }
+    }
+  }
+
+  // clamp inside tissue
+  for(let c of cells){
+    c.x = constrain(c.x, (width - tissueWidth)/2 + 1, (width + tissueWidth)/2 - 1);
+    c.y = constrain(c.y, (height - tissueHeight)/2 + 1, (height + tissueHeight)/2 - 1);
+  }
+}
+
+// ---------------------- Metrics ----------------------
+function computeAreaFraction(){
+  // estimate: number of occupied pixels by cells / tissue area in pixels
+  // rasterize cells into grid
+  const left = int((width - tissueWidth)/2);
+  const top = int((height - tissueHeight)/2);
+  const Gx = 140, Gy = 120; // resolution grid
+  const cellW = tissueWidth / Gx, cellH = tissueHeight / Gy;
+  let grid = new Uint8Array(Gx * Gy);
+  for(let c of cells){
+    const gx = floor((c.x - left)/cellW);
+    const gy = floor((c.y - top)/cellH);
+    // mark neighborhood within radius
+    const rCellsX = max(1, Math.ceil((c.r * 1.5) / cellW));
+    const rCellsY = max(1, Math.ceil((c.r * 1.5) / cellH));
+    for(let dx=-rCellsX; dx<=rCellsX; dx++){
+      for(let dy=-rCellsY; dy<=rCellsY; dy++){
+        const nx = gx + dx, ny = gy + dy;
+        if(nx>=0 && ny>=0 && nx<Gx && ny<Gy){
+          grid[nx + ny*Gx] = 1;
+        }
+      }
+    }
+  }
+  let occupied = 0;
+  for(let i=0;i<grid.length;i++) if(grid[i]) occupied++;
+  const frac = occupied / (Gx * Gy);
+  return frac;
+}
+
+function updateMetrics(){
+  const n = cells.length;
+  const frac = computeAreaFraction();
+  cellCountEl.html(n);
+  areaPctEl.html((frac*100).toFixed(2) + '%');
+  stageLabelEl.html(computeStage(frac));
+}
+
+// ---------------------- Drawing ----------------------
+function draw(){
+  background('#071022');
+
+  // tissue panel
+  push();
+  const left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+  fill(18,30,36);
+  rect(left - 4, top - 4, tissueWidth + 8, tissueHeight + 8, 10);
+
+  // textured tissue background (light noise)
+  for(let x=left; x<left+tissueWidth; x += 12){
+    for(let y=top; y<top+tissueHeight; y += 12){
+      fill(14 + (noise(x*0.002, y*0.002)*20), 18 + (noise(x*0.003, y*0.001)*10), 20);
+      rect(x, y, 12, 12);
+    }
+  }
+
+  // heatmap boundary (optional): show density of cells as soft glow
+  const density = buildDensityMap();
+  noStroke();
+  for(let gx=0; gx<density.cols; gx++){
+    for(let gy=0; gy<density.rows; gy++){
+      const v = density.data[gx + gy * density.cols];
+      if(v > 0){
+        // map density to green/red
+        const alpha = min(180, v * 220);
+        fill(255, 120, 120, alpha * 0.35);
+        const px = left + gx * density.cellW, py = top + gy * density.cellH;
+        rect(px, py, density.cellW, density.cellH);
+      }
+    }
+  }
+
+  // draw cells
+  for(let c of cells){
+    fill(red(c.color), green(c.color), blue(c.color), 220);
+    ellipse(c.x, c.y, c.r*2 * 1.0, c.r*2 * 1.0);
+    // weak highlight
+    fill(255,255,255,30);
+    ellipse(c.x - c.r*0.25, c.y - c.r*0.3, c.r*0.6, c.r*0.4);
+  }
+
+  // border overlay and labels
+  noFill();
+  stroke(255,255,255,20);
+  strokeWeight(1);
+  rect(left, top, tissueWidth, tissueHeight, 6);
+  pop();
+
+  // update metrics periodically
+  if(frameCount % 10 === 0) updateMetrics();
+
+  // if running, advance simulation (scale by time unit)
+  if(running){
+    // scale ticks per frame by time unit selection (faster for larger units)
+    let speedScale = 1;
+    const tu = timeUnitEl.value();
+    if(tu === 'minutes') speedScale = 1;
+    if(tu === 'hours') speedScale = 6;
+    if(tu === 'days') speedScale = 24;
+    if(tu === 'weeks') speedScale = 24*7;
+
+    // advance multiple ticks per frame
+    for(let s=0;s<speedScale;s++){
+      simulateTick();
+    }
+  }
+}
+
+// density grid for heatmap
+function buildDensityMap(){
+  const left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+  const cols = 60, rows = 50;
+  const cellW = tissueWidth / cols, cellH = tissueHeight / rows;
+  const data = new Float32Array(cols * rows);
+  for(let c of cells){
+    const gx = floor((c.x - left)/cellW);
+    const gy = floor((c.y - top)/cellH);
+    for(let dx=-1; dx<=1; dx++){
+      for(let dy=-1; dy<=1; dy++){
+        const nx = gx + dx, ny = gy + dy;
+        if(nx>=0 && ny>=0 && nx<cols && ny<rows){
+          data[nx + ny*cols] += 0.7;
+        }
+      }
+    }
+  }
+  // normalize a little
+  let maxv = 0;
+  for(let i=0;i<data.length;i++) if(data[i] > maxv) maxv = data[i];
+  if(maxv > 0) for(let i=0;i<data.length;i++) data[i] = data[i] / maxv;
+  return {cols, rows, cellW, cellH, data};
+}
+
+// ---------------------- interactions ----------------------
+function mousePressed(){
+  // clicking in tissue adds a seeded cell
+  const left = (width - tissueWidth)/2, top = (height - tissueHeight)/2;
+  if(mouseX >= left && mouseX <= left + tissueWidth && mouseY >= top && mouseY <= top + tissueHeight){
+    cells.push(makeCell(mouseX + random(-2,2), mouseY + random(-2,2)));
+    updateMetrics();
+  }
+}
+
+// ---------------------- init ----------------------
+function windowResized(){
+  // not dynamic for simplicity
+}
+
+</script>
+</body>
+</html>
