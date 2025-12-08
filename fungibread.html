@@ -1,0 +1,163 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Pixel Fungi on Bread — p5.js</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+<style>
+  body{margin:0; background:#111; color:#eee; font-family:system-ui,Segoe UI,Roboto}
+  .ui{position:fixed; left:10px; top:10px; background:rgba(0,0,0,0.45); padding:10px; border-radius:8px; backdrop-filter:blur(6px)}
+  label{font-size:13px; display:block; margin-top:6px}
+  input[type=range]{width:180px}
+  button{margin-top:8px; padding:6px 8px; border-radius:6px; border:none; background:#2b8cff; color:white; cursor:pointer}
+</style>
+</head>
+<body>
+
+<div class="ui">
+  <div style="font-weight:600;margin-bottom:6px">Pixel Fungi on Bread</div>
+  <label>Pixel size: <span id="ps">6</span></label>
+  <input id="pixelSize" type="range" min="3" max="24" value="6">
+  <label>Initial spores: <span id="sp">30</span></label>
+  <input id="spores" type="range" min="1" max="300" value="30">
+  <label>Growth probability: <span id="gp">0.28</span></label>
+  <input id="growProb" type="range" min="0" max="1" step="0.01" value="0.28">
+  <div style="display:flex;gap:8px">
+    <button id="toggle">Pause</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div style="font-size:12px;margin-top:6px;opacity:.85">Click/tap to seed extra spores</div>
+</div>
+
+<script>
+let grid=[], cols=0, rows=0, px=6;
+let running=true;
+let growProb=0.28;
+
+function setup(){
+  createCanvas(windowWidth, windowHeight);
+  pixelDensity(1);
+  setupUI();
+  initGrid();
+  noStroke();
+}
+
+function windowResized(){resizeCanvas(windowWidth, windowHeight); initGrid();}
+
+function initGrid(){
+  px = +document.getElementById('pixelSize').value;
+  cols = floor(width/px);
+  rows = floor(height/px);
+  grid = Array(cols).fill().map(()=>Array(rows).fill(0)); // 0 empty, 1 fungi
+  // seed initial spores
+  let s = +document.getElementById('spores').value;
+  for(let i=0;i<s;i++){
+    let x=floor(random(cols)), y=floor(random(rows));
+    grid[x][y]=1;
+  }
+}
+
+function draw(){
+  background(20);
+  drawBreadBG();
+  if(running) stepGrowth();
+  drawGrid();
+}
+
+function drawBreadBG(){
+  // procedural bread texture using noise, drawn with rects for performance
+  noStroke();
+  for(let gx=0; gx<cols; gx++){
+    for(let gy=0; gy<rows; gy++){
+      let nx = gx/8, ny = gy/8;
+      let n = noise(nx+frameCount*0.001, ny*1.1);
+      // brownish palette
+      let r = lerp(135,220, n*0.9);
+      let g = lerp(85,150, n*0.7);
+      let b = lerp(50,90, n*0.4);
+      fill(r, g, b);
+      rect(gx*px, gy*px, px, px);
+    }
+  }
+}
+
+function stepGrowth(){
+  // newGrid collects growth changes to avoid immediate ripple in same tick
+  let newGrid = grid.map(col => col.slice());
+  growProb = +document.getElementById('growProb').value;
+  for(let x=0;x<cols;x++){
+    for(let y=0;y<rows;y++){
+      if(grid[x][y]===1){
+        // try neighbors 4-way + diagonals for more organic spread
+        for(let dx=-1; dx<=1; dx++){
+          for(let dy=-1; dy<=1; dy++){
+            if(dx===0 && dy===0) continue;
+            let nx = x+dx, ny = y+dy;
+            if(nx>=0 && ny>=0 && nx<cols && ny<rows && grid[nx][ny]===0){
+              // probability of colonizing neighbor
+              // slightly favor closer orthogonal spread (non-diagonals)
+              let prob = growProb * ((abs(dx)+abs(dy)===2)?0.85:1.0);
+              if(random() < prob) newGrid[nx][ny]=1;
+            }
+          }
+        }
+      }
+    }
+  }
+  grid = newGrid;
+}
+
+function drawGrid(){
+  // draw fungi pixels on top of bread
+  for(let x=0;x<cols;x++){
+    for(let y=0;y<rows;y++){
+      if(grid[x][y]===1){
+        // create pixelated, slightly varied green color
+        let variation = noise(x*0.15, y*0.15) * 40;
+        let g = 160 + variation;
+        let r = 40 + variation*0.2;
+        let b = 40;
+        // slightly translucent edge for realism on top of bread texture
+        fill(r, g, b, 230);
+        rect(x*px, y*px, px, px);
+      }
+    }
+  }
+}
+
+// UI
+function setupUI(){
+  const ps = select('#pixelSize');
+  const sp = select('#spores');
+  const gp = select('#growProb');
+  select('#ps').html(ps.value());
+  select('#sp').html(sp.value());
+  select('#gp').html(gp.value());
+  ps.input(()=>{ select('#ps').html(ps.value()); initGrid(); });
+  sp.input(()=> select('#sp').html(sp.value()));
+  gp.input(()=> select('#gp').html(gp.value()));
+
+  select('#toggle').mousePressed(()=>{
+    running = !running;
+    select('#toggle').html(running? 'Pause' : 'Start');
+  });
+  select('#reset').mousePressed(()=> initGrid());
+
+  // allow clicking to seed a spore
+  canvasMouseSetup();
+}
+
+function canvasMouseSetup(){
+  // p5's mouse events
+  canvasMouse = true;
+}
+
+function mousePressed(){
+  if(mouseX<0||mouseY<0||mouseX>width||mouseY>height) return;
+  let gx = floor(mouseX/px), gy = floor(mouseY/px);
+  if(gx>=0 && gy>=0 && gx<cols && gy<rows) grid[gx][gy]=1;
+}
+
+</script>
+</body>
+</html>
