@@ -1,0 +1,133 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Amoeba Eating Prey</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.min.js"></script>
+<style>
+  body { margin:0; overflow:hidden; background:black; }
+  .ui { position:absolute; top:10px; left:10px; color:white; font-family:Arial; }
+</style>
+</head>
+<body>
+
+<div class="ui">
+  Amoebas: <input id="amoebas" type="range" min="1" max="20" value="5"><br>
+  Prey: <input id="prey" type="range" min="10" max="200" value="60">
+</div>
+
+<script>
+let amoebas = [];
+let prey = [];
+
+function setup(){
+  createCanvas(innerWidth, innerHeight);
+
+  spawnAmoebas(5);
+  spawnPrey(60);
+
+  document.getElementById("amoebas").oninput = e => {
+    amoebas=[]; spawnAmoebas(+e.target.value);
+  };
+  document.getElementById("prey").oninput = e => {
+    prey=[]; spawnPrey(+e.target.value);
+  };
+}
+
+function draw(){
+  background(0);
+
+  // show + update prey
+  for(let p of prey){
+    fill(255);
+    noStroke();
+    circle(p.x, p.y, 8);
+  }
+
+  // amoeba logic
+  for(let a of amoebas){
+    a.update();
+    a.show();
+    a.eat();
+  }
+}
+
+// --------------------------- HELPERS -------------------------------- //
+
+function spawnAmoebas(n){
+  for(let i=0;i<n;i++) amoebas.push(new Amoeba());
+}
+
+function spawnPrey(n){
+  for(let i=0;i<n;i++){
+    prey.push(createVector(random(width), random(height)));
+  }
+}
+
+// -------------------------- AMOEBA CLASS ---------------------------- //
+
+class Amoeba{
+  constructor(){
+    this.pos = createVector(random(width), random(height));
+    this.vel = p5.Vector.random2D().mult(2);
+    this.speed = 2.3;       // fast movement
+    this.size = 26;         // small like pacman
+    this.mouth = 0.5;       // pacman mouth animation
+  }
+
+  update(){
+    // move
+    this.pos.add(this.vel);
+
+    // bounce
+    if(this.pos.x<0||this.pos.x>width) this.vel.x*=-1;
+    if(this.pos.y<0||this.pos.y>height) this.vel.y*=-1;
+
+    // slight direction wobble
+    this.vel.rotate(random(-0.2,0.2));
+
+    // pacman open/close
+    this.mouth = 0.3 + sin(frameCount*0.2)*0.25;
+
+    // occasionally rush toward nearest prey
+    if(prey.length>0){
+      let closest=null, dmin=99999;
+      for(let p of prey){
+        let d = dist(this.pos.x,this.pos.y,p.x,p.y);
+        if(d<dmin){ dmin=d; closest=p; }
+      }
+      if(closest){
+        let dir = p5.Vector.sub(closest, this.pos).setMag(0.1);
+        this.vel.add(dir).limit(this.speed);
+      }
+    }
+  }
+
+  eat(){
+    // fast eating
+    for(let i=prey.length-1;i>=0;i--){
+      if(dist(this.pos.x,this.pos.y,prey[i].x,prey[i].y) < 15){
+        prey.splice(i,1);
+      }
+    }
+  }
+
+  show(){
+    push();
+    translate(this.pos.x, this.pos.y);
+    rotate(this.vel.heading());
+
+    // translucent amoeba
+    fill(100,200,255,80);   // soft jelly-like blue
+    noStroke();
+
+    // pacman shape: arc mouth
+    arc(0,0,this.size,this.size, this.mouth, TWO_PI-this.mouth, PIE);
+
+    pop();
+  }
+}
+
+</script>
+</body>
+</html>
